@@ -38,7 +38,8 @@ def ingest_goodreads(conn) -> tuple[int, int]:
         for row in reader:
             book_id   = row["Book Id"].strip()
             title_raw = row["Title"].strip()
-            rating    = int(row["My Rating"]) or None
+            # The 2026-12 export writes "5.0" where older ones wrote "5" (ME-716)
+            rating    = int(float(row["My Rating"].strip() or 0)) or None
             shelf     = row["Exclusive Shelf"].strip()
             year_pub  = row["Original Publication Year"].strip() or row["Year Published"].strip()
             year      = int(year_pub) if year_pub.isdigit() else None

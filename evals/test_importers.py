@@ -294,5 +294,39 @@ for raw, expected in [
     got = ingest_netflix.extract_show_or_movie(raw)
     check(f"Netflix title parses: {raw}", got == expected, f"got {got}")
 
+# Regression ME-716: the 2026-12 Goodreads export writes ratings as "5.0", which crashed int() in ingest_books
+with tempfile.TemporaryDirectory(prefix="me-716-eval-") as folder:
+    tmp = Path(folder)
+    import db
+    import ingest_books
+
+    db.DB_PATH = tmp / "books.db"
+    ingest_books.GOODREADS_CSV = tmp / "goodreads.csv"
+
+    def gr_row(book_id, title, rating, shelf="read"):
+        return {"Book Id": book_id, "Title": title, "Author": "Someone", "My Rating": rating,
+                "Number of Pages": "300", "Year Published": "2006", "Original Publication Year": "2006",
+                "Date Read": "", "Date Added": "2026/09/21", "Exclusive Shelf": shelf}
+
+    write_csv(ingest_books.GOODREADS_CSV, [
+        gr_row("1", "Decimal Five", "5.0"), gr_row("2", "Plain Four", "4"),
+        gr_row("3", "Unrated", "0", "to-read"), gr_row("4", "Decimal Zero", "0.0"),
+    ])
+    conn = db.get_conn()
+    db.init_db(conn)
+    try:
+        ingest_books.ingest_goodreads(conn)
+        error = ""
+    except ValueError as exc:
+        error = str(exc)
+    check("Goodreads import reads a decimal rating like 5.0", not error, error)
+    got = {r["media_id"]: r["rating"] for r in conn.execute(
+        "SELECT media_id, rating FROM user_interactions WHERE source='goodreads'")}
+    check("Goodreads ratings 5.0, 4, 0 and 0.0 are stored as 5, 4, none and none",
+          got == {"gr:1": 5, "gr:2": 4, "gr:3": None, "gr:4": None}, f"got {got}")
+    conn.close()
+    del conn
+    gc.collect()
+
 print(f"\n{checks - failures}/{checks} passed")
 sys.exit(1 if failures else 0)
