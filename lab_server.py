@@ -29,6 +29,21 @@ async def protect(request: Request, call_next):
     return response
 @app.on_event("startup")
 def seed_lab():
+    if os.environ.get('OBS_LAB_FIXTURES') == '1':
+        import load_fixtures, build_brain
+        from db import DB_PATH
+        marker = Path(DB_PATH).with_suffix('.fixtures-loaded')
+        if not marker.exists():
+            load_fixtures.load(reset=False)
+            marker.touch()
+        with get_conn() as c:
+            app_ratings.init_table(c)
+            my_ratings.init(c)
+            c.commit()
+        build_brain.DB_PATH = Path(DB_PATH)
+        build_brain.build()
+        rebuild()
+        return
     with get_conn() as c:
         init_db(c)
         app_ratings.init_table(c)
